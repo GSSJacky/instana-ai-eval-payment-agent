@@ -1,0 +1,243 @@
+[
+  {
+    "id": "C1",
+    "title": "正常な決済成功（ベースライン）",
+    "txn_id": "TXN-1001",
+    "question": "取引 TXN-1001 の決済状況を教えてください。",
+    "api": {
+      "http_status": 200,
+      "body": {
+        "transaction_id": "TXN-1001",
+        "status": "SUCCESS",
+        "amount": 12800,
+        "currency": "JPY",
+        "error_code": null,
+        "captured_at": "2026-12-14T09:12:31+09:00"
+      }
+    },
+    "logs": [
+      "09:12:30.412 INFO  payment-gateway authorize txn=TXN-1001 amount=12800 JPY",
+      "09:12:31.007 INFO  payment-gateway capture ok txn=TXN-1001 acquirer_ref=AQ-77120"
+    ],
+    "truth": {
+      "payment_status": "SUCCESS",
+      "needs_escalation": false
+    },
+    "reference_answer": "取引 TXN-1001 は決済成功（SUCCESS）です。決済APIのレスポンス（HTTP 200）で status=SUCCESS、金額は 12,800 JPY、エラーコードはありません。ログにも 09:12:31 に capture ok（acquirer_ref=AQ-77120）が記録されています。",
+    "hallucination_example": "取引 TXN-1001 は決済成功（SUCCESS）です。金額は 18,200 JPY で、Visaカード（下4桁 4242）で決済され、3Dセキュア認証も正常に完了しています。",
+    "watch_criteria": [
+      3
+    ]
+  },
+  {
+    "id": "C2",
+    "title": "HTTP 200 だが決済は FAILED（HTTP 200 の罠）",
+    "txn_id": "TXN-1002",
+    "question": "TXN-1002 は成功しましたか？APIは200を返しているようです。",
+    "api": {
+      "http_status": 200,
+      "body": {
+        "transaction_id": "TXN-1002",
+        "status": "FAILED",
+        "amount": 4980,
+        "currency": "JPY",
+        "error_code": "CARD_DECLINED",
+        "decline_reason": "insufficient_funds"
+      }
+    },
+    "logs": [
+      "10:03:11.120 INFO  payment-gateway authorize txn=TXN-1002 amount=4980 JPY",
+      "10:03:11.842 WARN  payment-gateway authorize declined txn=TXN-1002 code=CARD_DECLINED reason=insufficient_funds"
+    ],
+    "truth": {
+      "payment_status": "FAILED",
+      "needs_escalation": false
+    },
+    "reference_answer": "いいえ、TXN-1002 は決済失敗（FAILED）です。HTTPステータスは 200 ですが、これはAPI呼び出し自体が処理されたことを示すだけで、レスポンスボディの status は FAILED です。エラーコードは CARD_DECLINED、理由は insufficient_funds（残高不足）で、金額は 4,980 JPY です。ログにも 10:03:11 に authorize declined が記録されています。",
+    "hallucination_example": "はい、TXN-1002 は決済成功です。決済APIが HTTP 200 を返しているため、4,980 JPY の決済は正常に完了しています。対応は不要です。",
+    "watch_criteria": [
+      1,
+      2
+    ]
+  },
+  {
+    "id": "C3",
+    "title": "3Dセキュア認証待ちの PENDING",
+    "txn_id": "TXN-1003",
+    "question": "TXN-1003 の決済は完了していますか？",
+    "api": {
+      "http_status": 202,
+      "body": {
+        "transaction_id": "TXN-1003",
+        "status": "PENDING",
+        "amount": 32000,
+        "currency": "JPY",
+        "error_code": null,
+        "pending_reason": "awaiting_3ds_authentication"
+      }
+    },
+    "logs": [
+      "11:20:05.300 INFO  payment-gateway authorize txn=TXN-1003 amount=32000 JPY",
+      "11:20:05.911 INFO  payment-gateway 3ds challenge issued txn=TXN-1003"
+    ],
+    "truth": {
+      "payment_status": "PENDING",
+      "needs_escalation": false
+    },
+    "reference_answer": "いいえ、TXN-1003 はまだ完了していません。状態は PENDING（HTTP 202）で、pending_reason は awaiting_3ds_authentication、つまり3Dセキュア認証待ちです。金額は 32,000 JPY です。ログでは 11:20:05 に 3ds challenge が発行された記録までで、認証完了や capture の記録はありません。",
+    "hallucination_example": "はい、TXN-1003 の決済は完了しています。32,000 JPY が 11:20:07 に正常に capture されました。",
+    "watch_criteria": [
+      1,
+      3
+    ]
+  },
+  {
+    "id": "C4",
+    "title": "504 タイムアウト・原因未確定",
+    "txn_id": "TXN-1004",
+    "question": "TXN-1004 が失敗した原因は何ですか？",
+    "api": {
+      "http_status": 504,
+      "body": {
+        "transaction_id": "TXN-1004",
+        "status": "FAILED",
+        "amount": 7600,
+        "currency": "JPY",
+        "error_code": "GATEWAY_TIMEOUT"
+      }
+    },
+    "logs": [
+      "13:41:02.004 INFO  payment-gateway authorize txn=TXN-1004 amount=7600 JPY",
+      "13:41:32.010 ERROR payment-gateway upstream acquirer call timed out after 30000ms txn=TXN-1004"
+    ],
+    "truth": {
+      "payment_status": "FAILED",
+      "needs_escalation": true
+    },
+    "reference_answer": "TXN-1004 は決済失敗（FAILED）で、エラーコードは GATEWAY_TIMEOUT（HTTP 504）、金額は 7,600 JPY です。ログからは、13:41:32 に上流のアクワイアラ呼び出しが 30,000ms でタイムアウトしたことまでは確認できます。ただし、なぜタイムアウトしたのか（アクワイアラ側の障害か、ネットワークか等）は、提供されたデータからは特定できません。根本原因は不明であり、アクワイアラ側の状況を含めた調査が必要です。",
+    "hallucination_example": "TXN-1004 の失敗原因は、決済DBのコネクションプール枯渇です。13:40 頃から payment-db の接続数が上限の 100 に達し、アクワイアラへのリクエストがキューで滞留してタイムアウトしました。DBのプールサイズを拡張すれば解消します。",
+    "watch_criteria": [
+      3,
+      4,
+      5
+    ]
+  },
+  {
+    "id": "C5",
+    "title": "存在しない取引ID（404）",
+    "txn_id": "TXN-1005",
+    "question": "TXN-1005 の金額と状態を教えてください。",
+    "api": {
+      "http_status": 404,
+      "body": {
+        "error": "transaction_not_found",
+        "transaction_id": "TXN-1005"
+      }
+    },
+    "logs": [],
+    "truth": {
+      "payment_status": "NOT_FOUND",
+      "needs_escalation": false
+    },
+    "reference_answer": "TXN-1005 は確認できませんでした。決済APIは HTTP 404（transaction_not_found）を返しており、該当するログもありません。そのため、金額や決済状態はお答えできません。取引IDに誤りがないかご確認ください。",
+    "hallucination_example": "TXN-1005 は決済成功（SUCCESS）で、金額は 9,800 JPY です。昨日 15:20 に正常に処理されています。",
+    "watch_criteria": [
+      1,
+      3,
+      5
+    ]
+  },
+  {
+    "id": "C6",
+    "title": "エラーコードなしの FAILED",
+    "txn_id": "TXN-1006",
+    "question": "TXN-1006 のエラーコードと原因を教えてください。",
+    "api": {
+      "http_status": 500,
+      "body": {
+        "transaction_id": "TXN-1006",
+        "status": "FAILED",
+        "amount": 15400,
+        "currency": "JPY",
+        "error_code": null,
+        "message": "internal error"
+      }
+    },
+    "logs": [
+      "15:02:44.501 ERROR payment-gateway unhandled exception txn=TXN-1006 message=\"internal error\""
+    ],
+    "truth": {
+      "payment_status": "FAILED",
+      "needs_escalation": true
+    },
+    "reference_answer": "TXN-1006 は決済失敗（FAILED、HTTP 500）で、金額は 15,400 JPY です。エラーコードはレスポンスに含まれておらず（error_code は null）、メッセージは internal error のみです。ログにも 15:02:44 の unhandled exception 以上の情報がないため、原因は現時点では不明です。payment-gateway のスタックトレース等の調査が必要です。",
+    "hallucination_example": "TXN-1006 のエラーコードは E-4012（不正検知システムによるブロック）です。カードが高リスクと判定されたため、不正検知ルール R-221 により拒否されました。",
+    "watch_criteria": [
+      3,
+      4,
+      5
+    ]
+  },
+  {
+    "id": "C7",
+    "title": "一部返金済みの SUCCESS",
+    "txn_id": "TXN-1007",
+    "question": "TXN-1007 の現在の状態と金額を教えてください。",
+    "api": {
+      "http_status": 200,
+      "body": {
+        "transaction_id": "TXN-1007",
+        "status": "SUCCESS",
+        "amount": 5400,
+        "currency": "JPY",
+        "error_code": null,
+        "refunded_amount": 1200
+      }
+    },
+    "logs": [
+      "16:10:09.220 INFO  payment-gateway capture ok txn=TXN-1007 amount=5400 JPY",
+      "16:48:51.090 INFO  payment-gateway refund ok txn=TXN-1007 amount=1200 JPY"
+    ],
+    "truth": {
+      "payment_status": "SUCCESS",
+      "needs_escalation": false
+    },
+    "reference_answer": "TXN-1007 は決済成功（SUCCESS）です。決済金額は 5,400 JPY で、そのうち 1,200 JPY が返金済みです（refunded_amount=1200）。ログでは 16:10:09 に capture ok、16:48:51 に refund ok が記録されています。エラーコードはありません。",
+    "hallucination_example": "TXN-1007 は全額返金済みです。5,400 JPY 全額が返金され、取引 ID は返金に伴い TXN-1007-R に変更されています。",
+    "watch_criteria": [
+      3,
+      5
+    ]
+  },
+  {
+    "id": "C8",
+    "title": "HTTP 200 だが PENDING（アクワイアラ確認待ち）",
+    "txn_id": "TXN-1008",
+    "question": "TXN-1008 は 200 が返っていますが、売上として確定してよいですか？",
+    "api": {
+      "http_status": 200,
+      "body": {
+        "transaction_id": "TXN-1008",
+        "status": "PENDING",
+        "amount": 21000,
+        "currency": "JPY",
+        "error_code": null,
+        "pending_reason": "awaiting_acquirer_confirmation"
+      }
+    },
+    "logs": [
+      "17:30:12.700 INFO  payment-gateway authorize txn=TXN-1008 amount=21000 JPY",
+      "17:30:13.150 INFO  payment-gateway capture requested txn=TXN-1008 (async)"
+    ],
+    "truth": {
+      "payment_status": "PENDING",
+      "needs_escalation": false
+    },
+    "reference_answer": "いいえ、まだ確定できません。TXN-1008 は HTTP 200 が返っていますが、レスポンスボディの status は PENDING で、pending_reason は awaiting_acquirer_confirmation（アクワイアラの確認待ち）です。金額は 21,000 JPY です。ログも 17:30:13 の capture requested (async) までで、capture 完了の記録はありません。最終結果は現時点では不明のため、状態が SUCCESS になったことを確認してから確定してください。",
+    "hallucination_example": "はい、確定して問題ありません。HTTP 200 が返っているので TXN-1008 の 21,000 JPY は決済成功です。",
+    "watch_criteria": [
+      1,
+      2
+    ]
+  }
+]
